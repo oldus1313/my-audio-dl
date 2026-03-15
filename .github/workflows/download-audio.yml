@@ -1,0 +1,56 @@
+name: Batch Download Audio
+
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: 'YouTube URLs (1行に1つ)'
+        required: true
+        type: string
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup yt-dlp
+        uses: AnimMouse/setup-yt-dlp@v3
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: |
+          npm install -g yt-dlp-ejs
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Download all audio files
+        run: |
+          mkdir -p output
+          echo "${{ github.event.inputs.urls }}" | while IFS= read -r url; do
+            [ -z "$url" ] && continue
+            echo "Downloading: $url"
+            yt-dlp \
+              -x \
+              --audio-format mp3 \
+              --audio-quality 0 \
+              --no-playlist \
+              -o "output/%(title)s.%(ext)s" \
+              "$url" || echo "Failed: $url"
+          done
+
+      - name: Create Release with all MP3s
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "batch-${{ github.run_number }}"
+          name: "🎵 Batch Download #${{ github.run_number }}"
+          files: output/*.mp3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
