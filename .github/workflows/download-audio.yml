@@ -1,11 +1,16 @@
-name: Batch Download Audio
+name: Download YouTube Audio
 
 on:
   workflow_dispatch:
     inputs:
-      urls:
-        description: 'YouTube URLs (1行に1つ)'
+      url:
+        description: 'YouTube URL'
         required: true
+        type: string
+      filename:
+        description: 'Output filename (without extension, optional)'
+        required: false
+        default: ''
         type: string
 
 jobs:
@@ -18,39 +23,64 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup yt-dlp
-        uses: AnimMouse/setup-yt-dlp@v3
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
         with:
-          node-version: '22'
+          deno-version: v2.x
 
-      - name: Install dependencies
+      - name: Install yt-dlp with EJS component
         run: |
-          npm install -g yt-dlp-ejs
-          sudo apt-get update && sudo apt-get install -y ffmpeg
+          # pip で yt-dlp[default] をインストール → yt-dlp-ejs が自動同梱される
+          pip install -U "yt-dlp[default]"
 
-      - name: Download all audio files
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Verify setup
         run: |
-          mkdir -p output
-          echo "${{ github.event.inputs.urls }}" | while IFS= read -r url; do
-            [ -z "$url" ] && continue
-            echo "Downloading: $url"
-            yt-dlp \
-              -x \
-              --audio-format mp3 \
-              --audio-quality 0 \
-              --no-playlist \
-              -o "output/%(title)s.%(ext)s" \
-              "$url" || echo "Failed: $url"
-          done
+          echo "=== yt-dlp version ==="
+          yt-dlp --version
+          echo "=== Deno version ==="
+          deno --version
+          echo "=== ffmpeg version ==="
+          ffmpeg -version | head -1
 
-      - name: Create Release with all MP3s
+      - name: Download audio as MP3
+        id: download
+        run: |
+          # ファイル名の設定
+          if [ -n "${{ github.event.inputs.filename }}" ]; then
+            OUTPUT_TEMPLATE="${{ github.event.inputs.filename }}.%(ext)s"
+          else
+            OUTPUT_TEMPLATE="%(title)s.%(ext)s"
+          fi
+
+          # yt-dlp で音声をMP3としてダウンロード
+          # Deno はデフォルトで有効なので --js-runtimes の指定は不要
+          yt-dlp \
+            -x \
+            --audio-format mp3 \
+            --audio-quality 0 \
+            --no-playlist \
+            --verbose \
+            -o "${OUTPUT_TEMPLATE}" \
+            "${{ github.event.inputs.url }}"
+
+          # ダウンロードしたMP3ファイル名を取得
+          MP3_FILE=$(ls *.mp3 | head -1)
+          echo "mp3_file=${MP3_FILE}" >> $GITHUB_OUTPUT
+          echo "✅ Downloaded: ${MP3_FILE}"
+          ls -lh "${MP3_FILE}"
+
+      - name: Create Release and Upload MP3
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "batch-${{ github.run_number }}"
-          name: "🎵 Batch Download #${{ github.run_number }}"
-          files: output/*.mp3
+          tag_name: "audio-${{ github.run_number }}"
+          name: "🎵 ${{ steps.download.outputs.mp3_file }}"
+          body: |
+            **Source:** `${{ github.event.inputs.url }}`
+            **File:** `${{ steps.download.outputs.mp3_file }}`
+            **Downloaded:** ${{ github.event.inputs.url }}
+          files: ${{ steps.download.outputs.mp3_file }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
