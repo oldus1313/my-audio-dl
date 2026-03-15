@@ -28,10 +28,8 @@ jobs:
         with:
           deno-version: v2.x
 
-      - name: Install yt-dlp with EJS component
-        run: |
-          # pip で yt-dlp[default] をインストール → yt-dlp-ejs が自動同梱される
-          pip install -U "yt-dlp[default]"
+      - name: Install yt-dlp
+        run: pip install -U "yt-dlp[default]"
 
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
@@ -48,15 +46,12 @@ jobs:
       - name: Download audio as MP3
         id: download
         run: |
-          # ファイル名の設定
           if [ -n "${{ github.event.inputs.filename }}" ]; then
             OUTPUT_TEMPLATE="${{ github.event.inputs.filename }}.%(ext)s"
           else
             OUTPUT_TEMPLATE="%(title)s.%(ext)s"
           fi
 
-          # yt-dlp で音声をMP3としてダウンロード
-          # Deno はデフォルトで有効なので --js-runtimes の指定は不要
           yt-dlp \
             -x \
             --audio-format mp3 \
@@ -66,21 +61,18 @@ jobs:
             -o "${OUTPUT_TEMPLATE}" \
             "${{ github.event.inputs.url }}"
 
-          # ダウンロードしたMP3ファイル名を取得
           MP3_FILE=$(ls *.mp3 | head -1)
           echo "mp3_file=${MP3_FILE}" >> $GITHUB_OUTPUT
-          echo "✅ Downloaded: ${MP3_FILE}"
-          ls -lh "${MP3_FILE}"
+          echo "Downloaded: ${MP3_FILE}"
 
       - name: Create Release and Upload MP3
         uses: softprops/action-gh-release@v2
         with:
           tag_name: "audio-${{ github.run_number }}"
-          name: "🎵 ${{ steps.download.outputs.mp3_file }}"
+          name: "${{ steps.download.outputs.mp3_file }}"
           body: |
-            **Source:** `${{ github.event.inputs.url }}`
-            **File:** `${{ steps.download.outputs.mp3_file }}`
-            **Downloaded:** ${{ github.event.inputs.url }}
+            Source: ${{ github.event.inputs.url }}
+            File: ${{ steps.download.outputs.mp3_file }}
           files: ${{ steps.download.outputs.mp3_file }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
